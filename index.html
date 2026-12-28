@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CIN Checker — validate &amp; decode a Corporate Identification Number</title>
+<style>
+  :root{--ink:#14213d;--muted:#5b6b82;--line:#dbe3ee;--ok:#0e7c4a;--okbg:#e7f6ee;--bad:#b3261e;--badbg:#fdecea;--warn:#9a6a00;--warnbg:#fff6dd;--accent:#1d4ed8}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#f4f7fb}
+  main{max-width:860px;margin:0 auto;padding:32px 18px 56px}
+  h1{font-size:30px;margin:0 0 6px} .sub{color:var(--muted);margin:0 0 24px;line-height:1.5}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+  label{font-weight:600;display:block;margin-bottom:8px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  input{flex:1;min-width:260px;font-size:18px;letter-spacing:1px;padding:12px 14px;border:1.5px solid var(--line);border-radius:10px;text-transform:uppercase}
+  input:focus{outline:2px solid var(--accent);border-color:transparent}
+  button{font-size:16px;padding:12px 20px;border:0;border-radius:10px;background:var(--accent);color:#fff;cursor:pointer}
+  button.ghost{background:#eef2f8;color:var(--ink);font-size:14px;padding:8px 12px}
+  .examples{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:14px}
+  .count{font-size:13px;color:var(--muted);margin-top:6px}
+  .verdict{border-radius:12px;padding:16px;font-weight:600;font-size:17px;display:none}
+  .verdict.ok{display:block;background:var(--okbg);color:var(--ok)}
+  .verdict.bad{display:block;background:var(--badbg);color:var(--bad)}
+  .verdict small{display:block;font-weight:400;margin-top:4px;color:var(--ink)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:16px}
+  .seg{border:1px solid var(--line);border-radius:12px;padding:14px}
+  .seg .code{font-family:ui-monospace,Consolas,monospace;font-size:20px;font-weight:700;letter-spacing:1px}
+  .seg .name{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.5px;margin:2px 0 6px}
+  .seg .err{color:var(--bad);font-size:14px} .seg .warn{color:var(--warn);font-size:14px}
+  .seg.invalid{border-color:#f0b8b4;background:#fff8f7} .seg.warning{border-color:#ecd28a;background:#fffdf4}
+  ul{margin:8px 0 0;padding-left:20px;line-height:1.6} .note{color:var(--muted);line-height:1.6}
+  code{font-family:ui-monospace,Consolas,monospace;background:#eef2f8;padding:1px 6px;border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+  <h1>CIN Checker</h1>
+  <p class="sub">Paste a 21-character Corporate Identification Number. This checks its shape
+  segment by segment, decodes what each part means, and tells you exactly which part is wrong
+  if it fails — not just &ldquo;invalid&rdquo;.</p>
+
+  <div class="card">
+    <label for="cin">Corporate Identification Number (CIN)</label>
+    <div class="row">
+      <input id="cin" maxlength="30" placeholder="e.g. U62013MH2023PTC411571" autocomplete="off" spellcheck="false">
+      <button id="check">Check CIN</button>
+    </div>
+    <div class="count" id="count">0 / 21 characters</div>
+    <div class="examples">Try:
+      <button class="ghost" data-ex="U62013MH2023PTC411571">Valid example</button>
+      <button class="ghost" data-ex="u62013mh2023ptc411571">lowercase</button>
+      <button class="ghost" data-ex="X62013MH2023PTC411571">bad first letter</button>
+      <button class="ghost" data-ex="U62013MH2099PTC411571">future year</button>
+      <button class="ghost" data-ex="U62013ZZ2023PTC411571">unknown state</button>
+    </div>
+  </div>
+
+  <div class="verdict" id="verdict"></div>
+  <div class="grid" id="segments"></div>
+
+  <div class="card" style="margin-top:16px">
+    <strong>What this proves — and what it doesn't</strong>
+    <p class="note">A CIN is self-describing: its six segments carry the listing status, industry,
+    state, incorporation year, company class and registration number. So this page can prove a CIN is
+    <em>well-formed</em> and decode it. It cannot prove the company actually exists or is active —
+    that needs a lookup against MCA master data, which is deliberately out of scope here.</p>
+    <p class="note">Format: <code>[L/U][5-digit industry][2-letter state][4-digit year][3-letter class][6-digit registration]</code></p>
+  </div>
+</main>
+
+<script>
+// ---- Reference data -------------------------------------------------------
+const STATES = {AN:"Andaman & Nicobar",AP:"Andhra Pradesh",AR:"Arunachal Pradesh",AS:"Assam",
+BR:"Bihar",CH:"Chandigarh",CT:"Chhattisgarh",CG:"Chhattisgarh",DL:"Delhi",DN:"Dadra & Nagar Haveli and Daman & Diu",
+GA:"Goa",GJ:"Gujarat",HP:"Himachal Pradesh",HR:"Haryana",JH:"Jharkhand",JK:"Jammu & Kashmir",
+KA:"Karnataka",KL:"Kerala",LA:"Ladakh",LD:"Lakshadweep",MH:"Maharashtra",ML:"Meghalaya",
+MN:"Manipur",MP:"Madhya Pradesh",MZ:"Mizoram",NL:"Nagaland",OR:"Odisha",OD:"Odisha",
+PB:"Punjab",PY:"Puducherry",RJ:"Rajasthan",SK:"Sikkim",TN:"Tamil Nadu",TR:"Tripura",
+TS:"Telangana",TG:"Telangana",UA:"Uttarakhand",UK:"Uttarakhand",UP:"Uttar Pradesh",WB:"West Bengal"};
+const CLASSES = {PTC:"Private limited company",PLC:"Public limited company",OPC:"One Person Company",
+NPL:"Not-for-profit (Section 8) company",ULL:"Unlimited liability company",ULT:"Unlimited liability company",
+GAP:"Guarantee company",GOI:"Government of India company",SGC:"State government company",
+FTC:"Foreign company (subsidiary)",FLC:"Foreign limited company"};
+
+// ---- Core logic (pure functions, easy to explain & test) ------------------
+// CIN-LIB-START
+function cleanCIN(raw){ return String(raw||"").replace(/[\s-]/g,"").toUpperCase(); }
+
+function validateCIN(raw, currentYear){
+  const cin = cleanCIN(raw);
+  const yearNow = currentYear || new Date().getFullYear();
+  const segments = [
+    {key:"listing", name:"Listing status", code:cin.slice(0,1)},
+    {key:"industry",name:"Industry (NIC) code", code:cin.slice(1,6)},
+    {key:"state",   name:"State of registration", code:cin.slice(6,8)},
+    {key:"year",    name:"Year of incorporation", code:cin.slice(8,12)},
+    {key:"class",   name:"Company class", code:cin.slice(12,15)},
+    {key:"reg",     name:"ROC registration number", code:cin.slice(15,21)},
+  ];
+  const errors = [], warnings = [];
+  const fail = (seg,msg)=>{ seg.error=msg; errors.push(msg); };
+  const warn = (seg,msg)=>{ seg.warning=msg; warnings.push(msg); };
+
+  if (cin.length !== 21)
+    errors.push(`A CIN is exactly 21 characters — this one has ${cin.length}.`);
+
+  const [listing, industry, state, year, klass, reg] = segments;
+
+  if (!/^[LU]$/.test(listing.code)) fail(listing,"Must start with L (listed) or U (unlisted).");
+  else listing.meaning = listing.code==="L" ? "Listed on a stock exchange" : "Unlisted company";
+
+  if (!/^\d{5}$/.test(industry.code)) fail(industry,"Industry code must be exactly 5 digits.");
+  else industry.meaning = `NIC industry code ${industry.code}`;
+
+  if (!/^[A-Z]{2}$/.test(state.code)) fail(state,"State code must be 2 letters.");
+  else if (STATES[state.code]) state.meaning = STATES[state.code];
+  else { state.meaning = "Unknown state code"; warn(state,`"${state.code}" is not a state code I recognise — double-check it.`); }
+
+  if (!/^\d{4}$/.test(year.code)) fail(year,"Incorporation year must be 4 digits.");
+  else {
+    const y = Number(year.code);
+    year.meaning = `Incorporated in ${y}`;
+    if (y > yearNow) fail(year,`Year ${y} is in the future.`);
+    else if (y < 1850) warn(year,`Year ${y} looks unusually old — double-check it.`);
+  }
+
+  if (!/^[A-Z]{3}$/.test(klass.code)) fail(klass,"Company class must be 3 letters.");
+  else if (CLASSES[klass.code]) klass.meaning = CLASSES[klass.code];
+  else { klass.meaning = "Unknown company class"; warn(klass,`"${klass.code}" is not a company class I recognise — double-check it.`); }
+
+  if (!/^\d{6}$/.test(reg.code)) fail(reg,"Registration number must be exactly 6 digits.");
+  else reg.meaning = `Registered with the ROC as #${reg.code}`;
+
+  return {cin, valid: errors.length===0, segments, errors, warnings};
+}
+// CIN-LIB-END
+
+// ---- Page wiring ----------------------------------------------------------
+// Escape anything typed by the user before putting it into the page, so
+// pasted markup is shown as text instead of being treated as HTML.
+function escapeHtml(text){
+  return String(text).replace(/[&<>"']/g, ch =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+const input = document.getElementById("cin");
+const count = document.getElementById("count");
+const verdict = document.getElementById("verdict");
+const grid = document.getElementById("segments");
+
+function render(){
+  const r = validateCIN(input.value);
+  count.textContent = `${r.cin.length} / 21 characters`;
+  if (!r.cin){ verdict.className="verdict"; grid.innerHTML=""; return; }
+
+  verdict.className = "verdict " + (r.valid ? "ok" : "bad");
+  verdict.innerHTML = r.valid
+    ? `✓ Well-formed CIN${r.warnings.length ? " (with warnings below)" : ""}
+       <small>${escapeHtml(r.segments.map(s=>s.meaning).join(" · "))}</small>`
+    : `✗ Not a valid CIN
+       <small>${escapeHtml(r.errors.join(" "))}</small>`;
+
+  grid.innerHTML = r.segments.map(s => `
+    <div class="seg ${s.error ? "invalid" : s.warning ? "warning" : ""}">
+      <div class="code">${escapeHtml(s.code || "—")}</div>
+      <div class="name">${escapeHtml(s.name)}</div>
+      <div>${escapeHtml(s.meaning || "")}</div>
+      ${s.error ? `<div class="err">${escapeHtml(s.error)}</div>` : ""}
+      ${s.warning ? `<div class="warn">${escapeHtml(s.warning)}</div>` : ""}
+    </div>`).join("");
+}
+document.getElementById("check").addEventListener("click", render);
+input.addEventListener("input", render);
+input.addEventListener("keydown", e => { if (e.key === "Enter") render(); });
+document.querySelectorAll("[data-ex]").forEach(b =>
+  b.addEventListener("click", () => { input.value = b.dataset.ex; render(); }));
+</script>
+</body>
+</html>
